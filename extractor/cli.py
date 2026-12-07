@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from contextlib import contextmanager
+
+import httpx
 from pathlib import Path
 
 import typer
@@ -21,6 +24,8 @@ from .organize import organize as organize_output
 from .probe import probe as run_probe
 from .state import State
 from .tunnel import SSHSession
+from .wordpress import META_KEYS, WordPress, WordPressError, build_listing
+from .wordpress import push as wp_push
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Extract a legacy VPS database and its images.")
 images_app = typer.Typer(no_args_is_help=True, help="Find and download images referenced by the database.")
@@ -297,6 +302,84 @@ def run(
         _download(cfg, ssh, retry_failed)
     _link_and_export(cfg)
     _organize(cfg, hardlink)
+
+
+wp_app = typer.Typer(no_args_is_help=True, help="Upload organized houses to the new WordPress site.")
+app.add_typer(wp_app, name="wordpress")
+
+
+def _wp(cfg: Config) -> WordPress:
+    try:
+        return WordPress(cfg.wordpress)
+    except WordPressError as e:
+        console.print(f"[red]{e}[/]")
+        raise typer.Exit(1)
+
+
+@wp_app.command("check")
+def wordpress_check(config: Path = ConfigOpt):
+    """Check the login and that the listing type and its fields are reachable through the API."""
+    cfg = load_config(config)
+    wp = _wp(cfg)
+    try:
+        me = wp.me()
+        console.print(f"[green]Logged in[/] as {me.get('name')} (id {me.get('id')})")
+        fields = wp.registered_meta()
+    except WordPressError as e:
+        console.print(f"[red]{e}[/]")
+        raise typer.Exit(1)
+    missing = [k for k in META_KEYS if k not in fields]
+    if missing:
+        console.print(f"[yellow]Listing fields not writable yet:[/] {', '.join(missing)}")
+        console.print("Activate the snippet in wordpress/snippet.php (Code Snippets), then check again.")
+        raise typer.Exit(1)
+    console.print(f"[green]'{cfg.wordpress.post_type}' and all {len(META_KEYS)} listing fields are writable.[/]")
+
+
+@wp_app.command("push")
+def wordpress_push(
+    house_ids: list[str] = typer.Argument(..., help="id_rumah of the houses to upload, e.g. 2428"),
+    config: Path = ConfigOpt,
+    publish: bool = typer.Option(False, help="Publish right away instead of saving as draft."),
+    dry_run: bool = typer.Option(False, help="Only show what would be sent."),
+):
+    """Create (or update) listings from output/houses/<id>/; photos go to the media library."""
+    cfg = load_config(config)
+    houses_root = cfg.output_dir / cfg.organize.houses_dir
+    wp = None if dry_run else _wp(cfg)
+    failed = 0
+    for hid in house_ids:
+        try:
+            listing = build_listing(houses_root / hid, cfg.wordpress)
+        except WordPressError as e:
+            console.print(f"[red]{hid}:[/] {e}")
+            failed += 1
+            continue
+        if dry_run:
+            console.print_json(json.dumps({
+                "title": listing.title, "terms": listing.terms, "meta": listing.meta,
+                "photos": [str(p) for p in listing.photos], "missing_photos": listing.missing_photos,
+            }, ensure_ascii=False))
+            console.print(listing.content, markup=False, highlight=False)
+            continue
+        try:
+            r = wp_push(listing, wp, cfg.output_dir / "wordpress.json", publish)
+        except (WordPressError, httpx.HTTPError) as e:
+            console.print(f"[red]{hid} failed:[/] {e}")
+            failed += 1
+            continue
+        console.print(f"[green]{hid} -> post {r.post_id} ({r.status})[/]  {listing.title}")
+        console.print(f"  photos uploaded: {r.uploaded}, already there: {r.reused}")
+        console.print(f"  view: {r.link}")
+        console.print(f"  edit: {r.edit_link}")
+        if r.missing_photos:
+            console.print(f"  [yellow]photos not on disk (skipped): {len(r.missing_photos)}[/] {r.missing_photos[:5]}")
+        if r.unmatched_terms:
+            console.print(f"  [yellow]no matching category on the site (left empty):[/] {', '.join(r.unmatched_terms)}")
+        if r.meta_not_saved:
+            console.print(f"  [yellow]fields that didn't save:[/] {', '.join(r.meta_not_saved)}")
+    if failed:
+        raise typer.Exit(1)
 
 
 @contextmanager

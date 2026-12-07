@@ -5,7 +5,7 @@ SQLite file, then finds the image references in it, downloads the images, and li
 each reference to its local file. Results are also written as CSV and JSONL per table.
 
 ```
-probe -> dump -> images scan -> images download -> link -> export -> organize
+probe -> dump -> images scan -> images download -> link -> export -> organize -> wordpress push
 ```
 
 ## Setup
@@ -98,6 +98,32 @@ output/
 - Photos are copied out of `images/`, which stays as the download cache. `--hardlink` saves disk space.
 - Column names default to `id_rumah`, `id_foto`, `rumah.foto`, `rumah.agent` and the agent table's primary key.
   If one is wrong, the command says which and lists the real columns; fix it in the `organize:` section of `config.yaml`.
+
+## Upload to WordPress (`wordpress`)
+
+Sends houses from `output/houses/<id_rumah>/` to the new site as `real-estate` listings:
+title, the description block (Harga, Luas Tanah, Kamar Tidur, ...), price, size, rooms, carport,
+categories (type, status, Lokasi, features), and the photos (main photo first, which becomes the
+featured image; all of them form the gallery). The owner's name and phone and the street address
+are never sent.
+
+1. In WP Admin -> Snippets -> Add New, paste `wordpress/snippet.php` (without `<?php`),
+   choose "Run snippet everywhere", Save and Activate. It lets the API create listings and
+   write only the listing fields above, only for users who can edit listings.
+2. Fill in the `wordpress:` section of `config.yaml` and `EXTRACTOR_WP_APP_PASSWORD` in `.env`.
+3. Run:
+
+```bash
+extractor wordpress check                  # login + listing fields reachable?
+extractor wordpress push 2428 --dry-run    # show what would be sent
+extractor wordpress push 2428              # create it as a draft
+extractor wordpress push 2428 --publish    # publish once it looks right
+```
+
+Running `push` again updates the same listing and doesn't upload photos again
+(`output/wordpress.json` remembers the post and media ids). Categories that don't exist on the
+site are left empty and listed; map old values in `wordpress.type_terms`, `status_terms` or
+`location_terms`. Deactivate the snippet when the migration is done.
 
 ## Output (`output/`)
 

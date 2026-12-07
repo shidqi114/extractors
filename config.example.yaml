@@ -58,3 +58,15 @@ organize:
   # agent_name: nama_agent         # column naming the agents/<name>/ folders; default: auto-detect
   houses_dir: houses
   agents_dir: agents
+
+# Upload houses to the new WordPress site: `extractor wordpress push <id_rumah>`.
+# The password is an application password (WP Admin -> Users -> Profile -> Application Passwords),
+# read from EXTRACTOR_WP_APP_PASSWORD in .env.
+wordpress:
+  url: https://staging.hous.id
+  username: adam
+  status: draft                    # new listings stay drafts until you check them (or use --publish)
+  # size_column: luasbangunan      # rumah column shown as the listing's "Size"
+  # land_column: luastanah         # rumah column shown as "Land area"
+  # location_terms:                # rumah.lokasi -> "Lokasi" category name on the new site
+  #   Tebet: Jakarta Selatan

@@ -75,6 +75,30 @@ class OrganizeConfig(BaseModel):
     agents_dir: str = "agents"
 
 
+class WordPressConfig(BaseModel):
+    """The new WordPress site that houses are uploaded to (`extractor wordpress push`)."""
+
+    url: str = ""  # e.g. https://staging.hous.id
+    username: str = ""
+    app_password: str | None = None  # from EXTRACTOR_WP_APP_PASSWORD, never from the YAML
+    post_type: str = "real-estate"
+    status: Literal["draft", "pending", "private", "publish"] = "draft"
+    house_id: str = "id_rumah"
+    size_column: str = "luasbangunan"  # rumah column for the listing's "Size"
+    land_column: str = "luastanah"  # rumah column for the listing's "Land area"
+    price_unit: str = "1000000"  # the value the existing listings use
+    country: str = "ID"
+    timeout: float = 120
+    # old value -> term name on the new site; values not listed are looked up as they are
+    type_terms: dict[str, str] = {"Rumah": "Home", "Apartemen": "Apartment", "Tanah": "Land", "Ruko": "Shop"}
+    status_terms: dict[str, str] = {
+        "Dijual": "For Sale", "Jual": "For Sale", "Sale": "For Sale", "For Sale": "For Sale",
+        "Disewa": "For Rent", "Disewakan": "For Rent", "Sewa": "For Rent", "Rent": "For Rent",
+        "Sold": "Sold", "Terjual": "Sold",
+    }
+    location_terms: dict[str, str] = {}
+
+
 class Config(BaseModel):
     ssh: SSHConfig | None = None
     db: DBConfig
@@ -82,6 +106,7 @@ class Config(BaseModel):
     dump: DumpConfig = DumpConfig()
     images: ImagesConfig = ImagesConfig()
     organize: OrganizeConfig = OrganizeConfig()
+    wordpress: WordPressConfig = WordPressConfig()
 
 
 def _load_dotenv(path: Path) -> None:
@@ -107,4 +132,6 @@ def load_config(path: str | Path) -> Config:
         cfg.ssh.password = os.environ.get("EXTRACTOR_SSH_PASSWORD") or None
     if not cfg.db.password:
         cfg.db.password = os.environ.get("EXTRACTOR_DB_PASSWORD") or None
+    if not cfg.wordpress.app_password:
+        cfg.wordpress.app_password = os.environ.get("EXTRACTOR_WP_APP_PASSWORD") or None
     return cfg
